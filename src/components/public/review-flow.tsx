@@ -18,12 +18,14 @@ const PROGRESS_STEPS: Step[] = ["language", "rating", "experience", "private", "
 
 export function ReviewFlow({
   campaignSlug,
+  requestToken,
   business,
   category,
   ctaText,
   hasGoogleUrl,
 }: {
   campaignSlug: string;
+  requestToken?: string | null;
   business: {
     name: string;
     logoUrl: string | null;
@@ -55,6 +57,7 @@ export function ReviewFlow({
       const result = await startOrResumeSession({
         campaignSlug,
         existingSessionId: existing,
+        requestToken,
         deviceType: isMobile ? "mobile" : "desktop",
       });
       if (!result.ok) {

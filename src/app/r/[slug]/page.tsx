@@ -7,8 +7,8 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function PublicReviewPage({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params;
+export default async function PublicReviewPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ rq?: string }> }) {
+  const [{ slug }, { rq }] = await Promise.all([params, searchParams]);
   const campaign = await getCampaignBySlug(slug);
 
   if (!campaign) {
@@ -26,6 +26,7 @@ export default async function PublicReviewPage({ params }: { params: Promise<{ s
   return (
     <ReviewFlow
       campaignSlug={slug}
+      requestToken={typeof rq === "string" ? rq.slice(0, 32) : null}
       business={{
         name: business.name,
         logoUrl: business.logoUrl,
