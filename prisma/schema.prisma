@@ -438,6 +438,11 @@ model Business {
   // any key present here wins. Read only via getEffectiveFeatures().
   featureOverrides Json?
 
+  // Embeddable "wall of love" widget (public /widget/[slug]) — shows only synced Google reviews
+  // at or above widgetMinRating, never private feedback.
+  widgetEnabled   Boolean @default(false)
+  widgetMinRating Int     @default(4)
+
   createdById String
   createdBy   User   @relation("BusinessCreator", fields: [createdById], references: [id])
 
@@ -461,6 +466,8 @@ model Business {
   posIntegration           POSIntegration?
   googleBusinessConnection GoogleBusinessConnection?
   googleReviews            GoogleReview[]
+  reviewRequests           ReviewRequest[]
+  testimonials             Testimonial[]
   socialConnection         SocialConnection?
   socialPosts              SocialPost[]
 
@@ -515,6 +522,7 @@ model ReviewCampaign {
 
   qrCode          QRCode?
   nfcDevices      NFCDevice[]
+  reviewRequests  ReviewRequest[]
   sessions        CustomerSession[]
   analyticsEvents AnalyticsEvent[]
 
@@ -568,6 +576,7 @@ model CustomerSession {
   feedback        CustomerFeedback?
   privateFeedback PrivateFeedback?
   drafts          AIReviewDraft[]
+  reviewRequest   ReviewRequest?
   analyticsEvents AnalyticsEvent[]
   aiUsage         AIUsage[]
 
@@ -1225,4 +1234,61 @@ model SocialPost {
 
   @@index([businessId])
   @@index([businessId, status])
+}
+
+enum ReviewRequestChannel {
+  WHATSAPP
+  SMS
+  EMAIL
+  LINK
+}
+
+enum ReviewRequestStatus {
+  PENDING // created, not yet sent
+  SENT
+  OPENED
+  COMPLETED
+}
+
+/// One outbound "please review us" ask to a specific customer. The token is embedded in the
+/// campaign URL (/r/[slug]?rq=token) so the public flow can attribute the session back to the
+/// request without the customer ever logging in.
+model ReviewRequest {
+  id         String         @id @default(uuid())
+  businessId String
+  business   Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  campaignId String
+  campaign   ReviewCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  token   String               @unique
+  name    String
+  phone   String?
+  email   String?
+  channel ReviewRequestChannel @default(WHATSAPP)
+  status  ReviewRequestStatus  @default(PENDING)
+
+  sentAt    DateTime?
+  openedAt  DateTime?
+  sessionId String?          @unique
+  session   CustomerSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([businessId, createdAt])
+  @@index([businessId, status])
+}
+
+/// A review the owner pasted in by hand (e.g. from Google, Zomato, Instagram) so the embeddable
+/// widget works even before the Google Business Profile sync is connected. Owner-curated only.
+model Testimonial {
+  id         String   @id @default(uuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  authorName String
+  rating     Int      @default(5)
+  text       String
+  source     String? // e.g. "Google", "Zomato"
+  createdAt  DateTime @default(now())
+
+  @@index([businessId, createdAt])
 }

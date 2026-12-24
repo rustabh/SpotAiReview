@@ -1,5 +1,5 @@
 import { listMyBusinesses } from "@/actions/business";
-import { getBusinessFunnel, getBusinessFeedbackStats, getCampaignPerformance, type DateRangeKey } from "@/actions/analytics";
+import { getBusinessFunnel, getBusinessFeedbackStats, getCampaignPerformance, getCustomerVoice, type DateRangeKey } from "@/actions/analytics";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatCard } from "@/components/ui/stat-card";
@@ -9,6 +9,7 @@ import { TimeSeriesChart } from "@/components/dashboard/charts/time-series-chart
 import { RatingChart } from "@/components/dashboard/charts/rating-chart";
 import { BusinessSwitcher } from "@/components/dashboard/business-switcher";
 import { DateRangeFilter } from "@/components/dashboard/date-range-filter";
+import { CustomerVoice } from "@/components/dashboard/customer-voice";
 import { BarChart3, Star, Percent } from "lucide-react";
 import { percentage } from "@/lib/utils";
 
@@ -30,10 +31,11 @@ export default async function AnalyticsPage({
     );
   }
 
-  const [{ funnel, timeSeries }, feedbackStats, campaignPerformance] = await Promise.all([
+  const [{ funnel, timeSeries }, feedbackStats, campaignPerformance, voice] = await Promise.all([
     getBusinessFunnel(businessId, range),
     getBusinessFeedbackStats(businessId, range),
     getCampaignPerformance(businessId),
+    getCustomerVoice(businessId, range),
   ]);
 
   const conversionRate = percentage(funnel.googleClicks, funnel.scans || 1);
@@ -98,6 +100,8 @@ export default async function AnalyticsPage({
           </CardContent>
         </Card>
       </div>
+    
+      <CustomerVoice voice={voice} />
     </div>
   );
 }

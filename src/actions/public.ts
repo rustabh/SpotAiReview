@@ -5,6 +5,7 @@ import type { AIProviderName as PrismaAIProviderName } from "@prisma/client";
 import { logEvent } from "@/lib/analytics";
 import { getAIProvider, estimateCostUsd, hasEnoughSignal, type AIGroundingContext, type TransformInstruction } from "@/lib/ai";
 import { rateLimit, requestIp } from "@/lib/rate-limit";
+import { sendEmail } from "@/lib/email";
 import type { ActionResult } from "./auth";
 
 function asProviderEnum(name: string): PrismaAIProviderName {
@@ -53,6 +54,7 @@ export async function startOrResumeSession(input: {
   campaignSlug: string;
   existingSessionId?: string | null;
   deviceType?: string;
+  requestToken?: string | null;
 }) {
   const campaign = await getCampaignBySlug(input.campaignSlug);
   if (!campaign) return { ok: false as const, error: "This review link is no longer active." };
@@ -76,6 +78,14 @@ export async function startOrResumeSession(input: {
       currentStep: "landing",
     },
   });
+
+  if (input.requestToken) {
+    // Attribute this visit to the outbound review request it came from (first open wins).
+    await prisma.reviewRequest.updateMany({
+      where: { token: input.requestToken, businessId: campaign.businessId, sessionId: null },
+      data: { sessionId: session.id, openedAt: new Date(), status: "OPENED" },
+    });
+  }
 
   await logEvent({ businessId: campaign.businessId, campaignId: campaign.id, sessionId: session.id, type: "SCAN" });
   await logEvent({ businessId: campaign.businessId, campaignId: campaign.id, sessionId: session.id, type: "SESSION_STARTED" });
@@ -125,6 +135,8 @@ export async function submitFeedback(input: {
     where: { id: input.sessionId },
     data: { currentStep: "ai-review", completedAt: new Date() },
   });
+
+  await prisma.reviewRequest.updateMany({ where: { sessionId: input.sessionId }, data: { status: "COMPLETED" } });
 
   await logEvent({ businessId: session.businessId, campaignId: session.campaignId, sessionId: input.sessionId, type: "RATING_GIVEN", metadata: { rating: input.rating } });
   if (input.selectedAttributes.length) {
@@ -304,7 +316,7 @@ export async function submitPrivateFeedback(sessionId: string, message: string, 
 
   await logEvent({ businessId: session.businessId, campaignId: session.campaignId, sessionId, type: "PRIVATE_FEEDBACK_SUBMITTED" });
 
-  const owners = await prisma.businessMember.findMany({ where: { businessId: session.businessId, role: { in: ["OWNER", "MANAGER"] } } });
+  const owners = await prisma.businessMember.findMany({ where: { businessId: session.businessId, role: { in: ["OWNER", "MANAGER"] } }, include: { user: { select: { email: true } } } });
   const business = await prisma.business.findUnique({ where: { id: session.businessId } });
   await prisma.notification.createMany({
     data: owners.map((o) => ({
@@ -315,6 +327,22 @@ export async function submitPrivateFeedback(sessionId: string, message: string, 
       message: `A customer left private feedback for ${business?.name ?? "your business"}.`,
     })),
   });
+
+  // Unhappy customers are the ones you can still win back — alert owners immediately, not at the next login.
+  const base = process.env.NEXT_PUBLIC_APP_URL ?? "";
+  const snippet = message.trim().slice(0, 300).replace(/</g, "&lt;");
+  await Promise.allSettled(
+    owners.map((o) =>
+      sendEmail({
+        to: o.user.email,
+        subject: `Unhappy customer at ${business?.name ?? "your business"} — reply fast`,
+        html: `<p style="margin:0 0 12px;">A customer just left private feedback:</p>
+          <blockquote style="margin:0 0 16px;padding:12px 16px;background:#f1f5f9;border-radius:10px;">${snippet}</blockquote>
+          ${contactInfo ? `<p style="margin:0 0 16px;">Contact: <b>${contactInfo.replace(/</g, "&lt;")}</b></p>` : ""}
+          <a href="${base}/dashboard/feedback" style="display:inline-block;background:#27272a;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:10px;">Open feedback</a>`,
+      })
+    )
+  );
 
   return { ok: true, data: undefined };
 }
